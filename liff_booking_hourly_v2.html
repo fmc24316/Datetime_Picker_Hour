@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>MaaS 隨行助手 - 預約時租</title>
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+
+<style>
+  :root{
+    --green:#06C755; --green-dark:#04963F; --green-soft:#E7F8EE;
+    --text:#111827; --sub:#374151; --muted:#6B7280; --line:#D1D5DB;
+    --bg:#F3F4F6; --warn:#92400E; --warn-bg:#FEF3C7; --red:#DC2626;
+    --safe-b:env(safe-area-inset-bottom,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC","PingFang TC","Microsoft JhengHei",Roboto,sans-serif;
+    font-size:17px;color:var(--text);background:#fff;-webkit-font-smoothing:antialiased;overflow:hidden;
+  }
+  button{font-family:inherit;border:none;background:none;padding:0;color:inherit;cursor:pointer;}
+
+  /* 整頁固定為視窗高度；內容超出時只有中間區塊上下捲動，底部送出列永遠看得到 */
+  .app{position:relative;height:100dvh;max-width:520px;margin:0 auto;display:flex;flex-direction:column;background:#fff;}
+  .content{flex:1;min-height:0;overflow-y:auto;padding:14px 16px 16px;display:flex;flex-direction:column;gap:16px;}
+
+  .head{display:flex;align-items:baseline;justify-content:space-between;flex-shrink:0;gap:8px;}
+  .head h1{margin:0;font-size:21px;font-weight:800;}
+  .head-r{font-size:14px;color:var(--muted);text-align:right;}
+  .test-pill{display:none;font-size:12px;font-weight:700;color:var(--warn);background:var(--warn-bg);padding:2px 8px;border-radius:999px;margin-left:4px;}
+  .test-pill.show{display:inline-block;}
+
+  /* 取車／還車切換（同時當作摘要） */
+  .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex-shrink:0;}
+  .seg-btn{
+    min-height:72px;border-radius:14px;border:2px solid var(--line);background:#fff;
+    display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;padding:8px 14px;
+    transition:border-color .2s,background .2s,box-shadow .2s;text-align:left;
+  }
+  .seg-btn small{font-size:15px;font-weight:700;color:var(--muted);display:flex;align-items:center;gap:6px;}
+  .seg-btn small i{width:10px;height:10px;border-radius:50%;background:var(--green);}
+  .seg-btn small i.hollow{background:transparent;border:2.5px solid var(--green);}
+  .seg-btn b{font-size:19px;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .seg-btn.active{border-color:var(--green);background:var(--green-soft);box-shadow:0 3px 10px rgba(6,199,85,.18);}
+  .seg-btn.active small{color:var(--green-dark);}
+  .seg-btn.active b{color:var(--green-dark);}
+
+  /* 每一區的標題 */
+  .block{display:flex;flex-direction:column;gap:10px;flex-shrink:0;}
+  .block-title{display:flex;align-items:center;justify-content:space-between;font-size:17px;font-weight:800;color:var(--text);}
+  /* .num 已不使用 */
+  .block-title .num-unused{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--green);color:#fff;font-size:15px;margin-right:8px;}
+  .block-title .hint{font-size:14px;font-weight:500;color:var(--muted);}
+
+  /* 橫向捲動列：右側加漸層，提示還可以往右滑 */
+  .strip-wrap{position:relative;}
+  .strip-wrap::after{content:"";position:absolute;top:0;right:0;bottom:0;width:28px;pointer-events:none;background:linear-gradient(to right,rgba(255,255,255,0),#fff);}
+  .strip{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 28px 2px 2px;}
+  .strip::-webkit-scrollbar{display:none;}
+
+  .dchip{
+    flex-shrink:0;width:68px;height:76px;border-radius:14px;border:2px solid var(--line);background:#fff;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    transition:background .15s,border-color .15s,transform .1s;
+  }
+  .dchip:active{transform:scale(.95);}
+  .dchip small{font-size:14px;color:var(--muted);font-weight:700;}
+  .dchip b{font-size:21px;font-variant-numeric:tabular-nums;}
+  .dchip.sel{background:var(--green);border-color:var(--green);color:#fff;box-shadow:0 4px 12px rgba(6,199,85,.3);}
+  .dchip.sel small{color:#fff;}
+  .dchip:disabled{background:#F3F4F6;border-color:transparent;color:#B8BDC5;cursor:not-allowed;transform:none;}
+  .dchip.off small{color:var(--red);}
+  .dchip.off b{text-decoration:line-through;}
+
+  .tchip{
+    flex-shrink:0;min-width:84px;height:54px;border-radius:14px;border:2px solid var(--line);background:#fff;
+    font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;transition:background .15s,transform .1s;
+  }
+  .tchip:active{transform:scale(.95);}
+  .tchip.sel{background:var(--green);border-color:var(--green);color:#fff;box-shadow:0 4px 12px rgba(6,199,85,.3);}
+  .tchip:disabled{background:#F3F4F6;border-color:transparent;color:#B8BDC5;cursor:not-allowed;transform:none;}
+  .strip-empty{font-size:16px;color:var(--muted);height:54px;display:flex;align-items:center;}
+
+  /* 租期按鈕：3 欄格狀，不用左右滑 */
+  .dur-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+  .dur{height:54px;border-radius:14px;border:2px solid var(--line);background:#fff;font-size:18px;font-weight:700;transition:all .15s;}
+  .dur:active{transform:scale(.97);}
+  .dur.sel{background:var(--green-soft);border-color:var(--green);color:var(--green-dark);}
+  .dur:disabled{background:#F3F4F6;border-color:transparent;color:#B8BDC5;cursor:not-allowed;transform:none;}
+  .dur.custom{font-size:17px;}
+  /* 切到還車時，租期按鈕換成文字提示 */
+  .custom-box{grid-column:1 / -1;min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:8px 8px 8px 16px;border-radius:14px;background:var(--green-soft);}
+  .custom-box span{font-size:17px;font-weight:700;color:var(--green-dark);line-height:1.35;}
+  .back-quick{flex-shrink:0;height:44px;padding:0 14px;border-radius:12px;background:#fff;border:2px solid var(--green);
+    color:var(--green-dark);font-size:16px;font-weight:700;}
+
+  /* 底部固定列 */
+  .bar{flex-shrink:0;display:flex;align-items:center;gap:12px;padding:12px 16px calc(12px + var(--safe-b));border-top:1px solid var(--line);background:#fff;transition:background .2s;box-shadow:0 -4px 14px rgba(17,24,39,.05);}
+  .bar.warn{background:var(--warn-bg);border-top-color:#FCD34D;}
+  .bar-info{flex:1;min-width:0;}
+  .bar-dur{font-size:22px;font-weight:800;line-height:1.3;}
+  .bar-range{font-size:14px;color:var(--muted);line-height:1.4;font-variant-numeric:tabular-nums;}
+  .bar.warn .bar-dur{font-size:17px;color:var(--warn);}
+  .bar.warn .bar-range{color:var(--warn);}
+  .submit{flex-shrink:0;height:58px;padding:0 22px;border-radius:14px;background:var(--green);color:#fff;font-size:19px;font-weight:800;box-shadow:0 5px 14px rgba(6,199,85,.3);transition:all .2s;}
+  .submit:disabled{background:#D1D5DB;box-shadow:none;cursor:not-allowed;}
+  .submit.fix{background:#fff;color:var(--warn);border:2px solid #F59E0B;box-shadow:none;font-size:16px;padding:0 14px;line-height:1.25;}
+
+  .loading{position:absolute;inset:0;z-index:5;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-size:17px;color:var(--sub);transition:opacity .3s;}
+  .loading.hide{opacity:0;pointer-events:none;}
+  .spinner{width:36px;height:36px;border-radius:50%;border:4px solid var(--green-soft);border-top-color:var(--green);animation:spin .8s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .toast{position:absolute;left:50%;top:12px;z-index:6;transform:translate(-50%,-10px);opacity:0;pointer-events:none;background:rgba(17,24,39,.92);color:#fff;font-size:17px;padding:12px 18px;border-radius:12px;transition:all .25s;max-width:90%;text-align:center;}
+  .toast.show{opacity:1;transform:translate(-50%,0);}
+  .fade{animation:fade .2s ease;}
+  @keyframes fade{from{opacity:.4;}to{opacity:1;}}
+
+  /* 螢幕比較矮時（例如 LIFF Compact）稍微縮小間距 */
+  @media (max-height:560px){
+    .content{gap:10px;padding-top:10px;}
+    .seg-btn{min-height:62px;}
+    .dchip{height:68px;}
+  }
+</style>
+</head>
+<body>
+
+<div class="app" id="app">
+  <div class="loading" id="loading"><div class="spinner"></div><div id="loadingText">系統連線中，請稍候...</div></div>
+
+  <div class="content">
+    <div class="head">
+      <h1>預約時租</h1>
+      <div class="head-r">營業 09:00–20:00<span class="test-pill" id="testPill">測試模式</span></div>
+    </div>
+
+    <div class="seg">
+      <button class="seg-btn active" id="segStart"><small><i></i>取車</small><b id="segStartV">--</b></button>
+      <button class="seg-btn" id="segEnd"><small><i class="hollow"></i>還車</small><b id="segEndV">--</b></button>
+    </div>
+
+    <div class="block">
+      <div class="block-title"><span id="lblDate">選擇取車日期</span><span class="hint">左右滑動 ›</span></div>
+      <div class="strip-wrap"><div class="strip" id="dateStrip"></div></div>
+    </div>
+
+    <div class="block">
+      <div class="block-title"><span id="lblTime">選擇取車時間</span><span class="hint">左右滑動 ›</span></div>
+      <div class="strip-wrap"><div class="strip" id="timeStrip"></div></div>
+    </div>
+
+    <div class="block">
+      <div class="block-title"><span id="lblDur">租幾小時</span><span class="hint" id="durHint">至少 2 小時</span></div>
+      <div class="dur-grid" id="durGrid"></div>
+    </div>
+  </div>
+
+  <div class="bar" id="bar">
+    <div class="bar-info">
+      <div class="bar-dur" id="barDur">--</div>
+      <div class="bar-range" id="barRange"></div>
+    </div>
+    <button class="submit" id="submitBtn" disabled>確認送出</button>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+<script>
+/* =========================================================
+ * 設定區
+ * ========================================================= */
+const MY_LIFF_ID = '1653833628-9c1v7iPE';
+const API_URL = 'https://yamicar-nodate.fmc24316.workers.dev/';
+const BOOKING_DAYS = 60;       // 可選的取車日數（從今天起算）
+const MAX_RENT_DAYS = 60;      // 最長租期（天），跟日租一樣
+const MIN_RENT_MINUTES = 120;  // 最短租期：2 小時（日租是 1440）
+const MAX_RENT_MINUTES = MAX_RENT_DAYS * 1440;
+const OPEN_MIN = 9 * 60;       // 營業開始 09:00
+const CLOSE_MIN = 20 * 60;     // 營業結束 20:00（含 20:00 這個時段）
+const SLOT_MINUTES = 60;       // 時段間隔：整點租車（60 分鐘一格）
+const LEAD_MINUTES = 0;        // 當天預約需提前幾分鐘；0 = 下一個整點，例如 15:55 → 16:00、16:05 → 17:00
+const DEFAULT_DUR = '2h';      // 預設租期
+const DURS = [
+  { k:'2h', label:'2 小時', min:120 },
+  { k:'4h', label:'4 小時', min:240 },
+  { k:'1d', label:'1 天',   min:1440 },
+  { k:'2d', label:'2 天',   min:2880 },
+  { k:'1w', label:'1 週',   min:10080 }
+];
+const WEEK = ['日','一','二','三','四','五','六'];
+
+/* ===== 狀態 =====
+ * sd/st：取車日期、時間；rd/rt：還車日期、時間
+ * dur：快速租期代碼；null 代表自訂
+ * mode：目前編輯的是 'start'（取車）或 'end'（還車）
+ */
+const S = { sd:'', st:'', rd:'', rt:'', dur:DEFAULT_DUR };
+let mode = 'start';
+let noWorkDates = [];
+let liffReady = false;
+const $ = id => document.getElementById(id);
+
+/* =========================================================
+ * 日期工具（一律用本地時間解析，避免 new Date('YYYY-MM-DD') 被當成 UTC 而差一天）
+ * ========================================================= */
+const pad = n => String(n).padStart(2,'0');
+const toKey = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+function parseKey(k){ const [y,m,d] = k.split('-').map(Number); return new Date(y, m-1, d); }
+function addDays(d, n){ const r = new Date(d); r.setDate(r.getDate()+n); return r; }
+const toMin = t => { const [h,m] = t.split(':').map(Number); return h*60+m; };
+const fromMin = m => `${pad(Math.floor(m/60))}:${pad(m%60)}`;
+function toDT(k, t){ const d = parseKey(k); const [h,m] = t.split(':').map(Number); d.setHours(h,m,0,0); return d; }
+function disp(k){ const d = parseKey(k); return `${d.getMonth()+1}/${d.getDate()}(${WEEK[d.getDay()]})`; }
+const todayKey = () => toKey(new Date());
+
+const SLOTS = []; for (let m = OPEN_MIN; m <= CLOSE_MIN; m += SLOT_MINUTES) SLOTS.push(fromMin(m));
+function startDates(){ return Array.from({ length: BOOKING_DAYS }, (_, i) => toKey(addDays(new Date(), i))); }
+
+/* =========================================================
+ * 規則判斷
+ * ========================================================= */
+const isOff = k => noWorkDates.includes(k);
+const inHours = t => toMin(t) >= OPEN_MIN && toMin(t) <= CLOSE_MIN;
+const rentMinutes = (rd, rt) => (toDT(rd, rt) - toDT(S.sd, S.st)) / 60000;
+
+// 取車時段是否不能選：時段開始時間必須「晚於或等於現在＋提前分鐘數」
+// 例：現在 15:55 → 15:00 不能選、16:00 可以選
+function startSlotDis(k, t){
+  if (!inHours(t)) return true;
+  return toDT(k, t).getTime() < Date.now() + LEAD_MINUTES * 60000;
+}
+// 還車時段是否不能選：租期至少 2 小時，最多 MAX_RENT_DAYS 天
+function endSlotDis(k, t){
+  if (!S.sd || !S.st || !inHours(t)) return true;
+  const diff = rentMinutes(k, t);
+  return diff < MIN_RENT_MINUTES || diff > MAX_RENT_MINUTES;
+}
+const firstStartSlot = k => SLOTS.find(t => !startSlotDis(k, t)) || '';
+const firstEndSlot = k => SLOTS.find(t => !endSlotDis(k, t)) || '';
+const startDateDis = k => isOff(k) || !firstStartSlot(k);
+const endDateDis = k => isOff(k) || !firstEndSlot(k);
+// 還車日清單：從取車當天起（當天就能還），到最長租期為止
+function endDates(){
+  if (!S.sd) return [];
+  return Array.from({ length: MAX_RENT_DAYS + 1 }, (_, i) => toKey(addDays(parseKey(S.sd), i)));
+}
+
+// 依照快速租期算出還車時間（還車日可能是公休日，交給 problem() 提醒）
+function computeEnd(){
+  const d = DURS.find(x => x.k === S.dur);
+  if (!d || !S.sd || !S.st) return;
+  const end = new Date(toDT(S.sd, S.st).getTime() + d.min * 60000);
+  S.rd = toKey(end);
+  S.rt = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
+}
+
+// 找出最接近、而且合法的還車時間（給一鍵修正用）
+// 例：17:00 取車選 4 小時 = 21:00 超出營業時間 → 建議 20:00（3 小時）
+function suggestFix(){
+  // 還車日碰到公休：跟日租一樣，往後找營業日、同一時間優先（例：12/11 15:00 公休 → 12/12 15:00）
+  if (S.rd && S.rt && isOff(S.rd)){
+    for (let i = 1; i <= MAX_RENT_DAYS; i++){
+      const key = toKey(addDays(parseKey(S.rd), i));
+      if (isOff(key)) continue;
+      if (!endSlotDis(key, S.rt)) return { rd:key, rt:S.rt };
+      const f = firstEndSlot(key);
+      if (f) return { rd:key, rt:f };
+    }
+  }
+  // 其他情況（例如超出營業時間）：找時間上最接近的合法時段
+  const want = S.rd && S.rt ? toDT(S.rd, S.rt).getTime() : toDT(S.sd, S.st).getTime() + MIN_RENT_MINUTES * 60000;
+  let best = null, bestGap = Infinity;
+  for (const key of endDates()){
+    if (isOff(key)) continue;
+    for (const t of SLOTS){
+      if (endSlotDis(key, t)) continue;
+      const v = toDT(key, t).getTime();
+      const gap = Math.abs(v - want) + (v < want ? 1 : 0);   // 距離一樣時，優先選比較晚的
+      if (gap < bestGap){ bestGap = gap; best = { rd:key, rt:t }; }
+    }
+  }
+  return best;
+}
+
+// 檢查目前的選擇；沒問題回傳 null，有問題回傳 { msg, fix }
+function problem(){
+  if (!(S.sd && S.st)) return { msg:'近期沒有可預約的取車時段', fix:null };
+  if (!(S.rd && S.rt)) return { msg:'請選擇還車時間', fix:null };
+  let msg = '';
+  const diff = rentMinutes(S.rd, S.rt);
+  if (isOff(S.rd)) msg = `還車日 ${disp(S.rd)} 為公休日`;
+  else if (!inHours(S.rt)) msg = `還車 ${S.rt} 超出營業時間`;
+  else if (diff < MIN_RENT_MINUTES) msg = '至少需要租 2 小時';
+  else if (diff > MAX_RENT_MINUTES) msg = `最長租期為 ${MAX_RENT_DAYS} 天`;
+  if (!msg) return null;
+  return { msg, fix: suggestFix() };
+}
+
+function durText(){
+  const m = rentMinutes(S.rd, S.rt);
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+  return '共' + (d ? ` ${d} 天` : '') + (h ? ` ${h} 小時` : '') + (mm ? ` ${mm} 分` : '');
+}
+
+// 取車改變後調整還車：有快速租期就重算；自訂時盡量保留，不合法才調整
+function reconcileEnd(){
+  if (S.dur){ computeEnd(); return; }
+  if (S.rd && S.rt && !isOff(S.rd) && !endSlotDis(S.rd, S.rt)) return;
+  S.dur = DEFAULT_DUR; computeEnd(); S.dur = null;
+  if (isOff(S.rd) || endSlotDis(S.rd, S.rt)){ const f = suggestFix(); if (f){ S.rd = f.rd; S.rt = f.rt; } }
+}
+
+// 預設：最近一個可預約的取車時段＋1 天
+function setDefaultStart(){
+  const d = DURS.find(x => x.k === DEFAULT_DUR);
+  for (const k of startDates()){
+    if (startDateDis(k)) continue;
+    const t = SLOTS.find(t => {
+      if (startSlotDis(k, t)) return false;
+      const end = new Date(toDT(k, t).getTime() + d.min * 60000);
+      const ek = toKey(end), et = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
+      return inHours(et) && !isOff(ek);
+    });
+    if (t){ S.sd = k; S.st = t; return; }
+  }
+  S.sd = startDates().find(k => !startDateDis(k)) || '';
+  S.st = S.sd ? firstStartSlot(S.sd) : '';
+}
+
+/* =========================================================
+ * 畫面繪製
+ * ========================================================= */
+function renderDates(){
+  const isStart = mode === 'start';
+  const keys = isStart ? startDates() : endDates();
+  const sel = isStart ? S.sd : S.rd;
+  const today = todayKey();
+  $('dateStrip').innerHTML = keys.map(k => {
+    const d = parseKey(k), off = isOff(k);
+    const dis = isStart ? startDateDis(k) : endDateDis(k);
+    const tomorrow = toKey(addDays(new Date(), 1));
+    const top = off ? '公休' : (k === today ? '今天' : k === tomorrow ? '明天' : '週' + WEEK[d.getDay()]);
+    return `<button class="dchip${off ? ' off' : ''}${k === sel ? ' sel' : ''}" data-k="${k}"${dis ? ' disabled' : ''}>
+      <small>${top}</small><b>${d.getMonth()+1}/${d.getDate()}</b></button>`;
+  }).join('');
+}
+function renderTimes(){
+  const isStart = mode === 'start';
+  const k = isStart ? S.sd : S.rd;
+  const sel = isStart ? S.st : S.rt;
+  if (!k){ $('timeStrip').innerHTML = '<span class="strip-empty">請先選擇日期</span>'; return; }
+  $('timeStrip').innerHTML = SLOTS.map(t => {
+    const dis = isStart ? startSlotDis(k, t) : endSlotDis(k, t);
+    return `<button class="tchip${t === sel ? ' sel' : ''}" data-t="${t}"${dis ? ' disabled' : ''}>${t}</button>`;
+  }).join('');
+}
+function durOk(d){
+  if (!S.sd || !S.st) return false;
+  const end = new Date(toDT(S.sd, S.st).getTime() + d.min * 60000);
+  const ek = toKey(end), et = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
+  return !endSlotDis(ek, et);
+}
+// 租期區：取車時顯示租期按鈕；切到還車時改成文字提示＋「改用固定租期」
+function renderDurs(){
+  if (mode === 'end'){
+    $('lblDur').textContent = '還車時間';
+    $('durHint').textContent = '';
+    $('durGrid').innerHTML = `<div class="custom-box"><span>✎ 正在自訂還車時間</span>
+      <button class="back-quick" data-back="1">改用固定租期</button></div>`;
+    return;
+  }
+  $('lblDur').textContent = '租幾小時';
+  $('durHint').textContent = '至少 2 小時';
+  // 會超出營業時間或碰到公休的租期直接灰掉，例如 17:00 取車時「4 小時」不能點
+  $('durGrid').innerHTML = DURS.map(d => {
+    const dis = !durOk(d);
+    return `<button class="dur${S.dur === d.k ? ' sel' : ''}" data-d="${d.k}"${dis ? ' disabled' : ''}>${d.label}</button>`;
+  }).join('') +
+    `<button class="dur custom${!S.dur ? ' sel' : ''}" data-custom="1">自訂還車</button>`;
+}
+// 依照目前編輯取車或還車，改變區塊標題
+function renderLabels(){
+  const isStart = mode === 'start';
+  $('lblDate').textContent = isStart ? '選擇取車日期' : '選擇還車日期';
+  $('lblTime').textContent = isStart ? '選擇取車時間' : '選擇還車時間';
+}
+function renderBar(){
+  const p = problem();
+  const bar = $('bar'), btn = $('submitBtn');
+  bar.classList.toggle('warn', !!(p && p.fix));
+  btn.classList.remove('fix');
+  if (!p){
+    $('barDur').textContent = durText();
+    $('barRange').textContent = `${disp(S.sd)} ${S.st} → ${disp(S.rd)} ${S.rt}`;
+    btn.textContent = '確認送出'; btn.disabled = false;
+  } else if (p.fix){
+    // 有問題但可以修正：送出按鈕暫時變成一鍵修正
+    $('barDur').textContent = '⚠ ' + p.msg;
+    $('barRange').textContent = `建議改為 ${disp(p.fix.rd)} ${p.fix.rt} 還車`;
+    btn.innerHTML = `改為<br>${disp(p.fix.rd)} ${p.fix.rt}`;
+    btn.classList.add('fix'); btn.disabled = false;
+  } else {
+    $('barDur').textContent = p.msg;
+    $('barRange').textContent = '';
+    btn.textContent = '確認送出'; btn.disabled = true;
+  }
+}
+function renderSeg(){
+  $('segStart').classList.toggle('active', mode === 'start');
+  $('segEnd').classList.toggle('active', mode === 'end');
+  $('segStartV').textContent = S.sd ? `${disp(S.sd)} ${S.st}` : '--';
+  $('segEndV').textContent = S.rd ? `${disp(S.rd)} ${S.rt}` : '--';
+}
+// 讓選到的項目捲到中間
+function centerSel(el, smooth){
+  const sel = el.querySelector('.sel') || el.querySelector('button:not(:disabled)');
+  if (!sel) return;
+  const left = sel.offsetLeft - el.clientWidth / 2 + sel.offsetWidth / 2;
+  el.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' });
+}
+function render(opts = {}){
+  renderSeg(); renderLabels(); renderDates(); renderTimes(); renderDurs(); renderBar();
+  requestAnimationFrame(() => {
+    centerSel($('dateStrip'), opts.smooth);
+    centerSel($('timeStrip'), opts.smooth);
+  });
+}
+function switchMode(m){
+  if (m === mode) return;
+  if (m === 'end' && !(S.sd && S.st)){ toast('請先選擇取車時間'); return; }
+  mode = m;
+  if (m === 'end' && !S.rd){ S.dur = DEFAULT_DUR; computeEnd(); }
+  console.log(`[UI] 切換到${m === 'start' ? '取車' : '還車'}`);
+  render();
+  $('dateStrip').classList.remove('fade'); void $('dateStrip').offsetWidth; $('dateStrip').classList.add('fade');
+}
+
+// 頁面開著放太久時，原本選的取車時段可能已經過去，自動更新成下一個可預約時段
+function ensureStartStillValid(){
+  if (S.sd && S.st && !startSlotDis(S.sd, S.st)) return false;
+  const old = S.sd ? `${disp(S.sd)} ${S.st}` : '';
+  if (S.sd && firstStartSlot(S.sd) && !isOff(S.sd)) S.st = firstStartSlot(S.sd);
+  else setDefaultStart();
+  reconcileEnd();
+  console.log(`[State] 取車時段 ${old} 已過，更新為 ${S.sd} ${S.st}`);
+  render();
+  toast(`取車時間已更新為 ${disp(S.sd)} ${S.st}`);
+  return true;
+}
+
+/* =========================================================
+ * 事件（用事件委派，每個容器只綁一次）
+ * ========================================================= */
+function bindEvents(){
+  $('segStart').addEventListener('click', () => switchMode('start'));
+  $('segEnd').addEventListener('click', () => switchMode('end'));
+
+  $('dateStrip').addEventListener('click', e => {
+    const b = e.target.closest('.dchip'); if (!b || b.disabled) return;
+    const k = b.dataset.k;
+    if (mode === 'start'){
+      S.sd = k;
+      if (!S.st || startSlotDis(k, S.st)) S.st = firstStartSlot(k);
+      reconcileEnd();
+      console.log(`[Action] 選擇取車日期: ${k} ${S.st}`);
+    } else {
+      S.rd = k; S.dur = null;              // 在還車分頁選擇，就變成自訂
+      if (!S.rt || endSlotDis(k, S.rt)) S.rt = endSlotDis(k, S.st) ? firstEndSlot(k) : S.st;
+      console.log(`[Action] 選擇還車日期: ${k} ${S.rt}`);
+    }
+    render({ smooth:true });
+  });
+
+  $('timeStrip').addEventListener('click', e => {
+    const b = e.target.closest('.tchip'); if (!b || b.disabled) return;
+    if (mode === 'start'){ S.st = b.dataset.t; reconcileEnd(); console.log(`[Action] 選擇取車時間: ${S.st}`); }
+    else { S.rt = b.dataset.t; S.dur = null; console.log(`[Action] 選擇還車時間: ${S.rt}`); }
+    render({ smooth:true });
+  });
+
+  $('durGrid').addEventListener('click', e => {
+    const d = e.target.closest('[data-d]');
+    if (d && d.disabled) return;
+    if (d){
+      S.dur = d.dataset.d; computeEnd();
+      console.log(`[Action] 選擇租期: ${S.dur} → 還車 ${S.rd} ${S.rt}`);
+      render({ smooth:true });
+      toast(`還車時間：${disp(S.rd)} ${S.rt}`);
+      return;
+    }
+    if (e.target.closest('[data-back]')){
+      S.dur = S.dur || DEFAULT_DUR; computeEnd(); mode = 'start';
+      console.log(`[Action] 改用固定租期: ${S.dur}`);
+      render();
+      toast('請選擇租幾小時');
+      return;
+    }
+    if (e.target.closest('[data-custom]')){
+      S.dur = null;
+      if (mode === 'end') render(); else switchMode('end');
+      toast('請選擇還車日期和時間');
+    }
+  });
+
+  $('submitBtn').addEventListener('click', () => {
+    if (ensureStartStillValid()) return;   // 取車時間已過就先更新，讓使用者再確認一次
+    const p = problem();
+    if (p && p.fix){                       // 一鍵修正
+      S.rd = p.fix.rd; S.rt = p.fix.rt; S.dur = null;
+      render({ smooth:true }); toast(`已改為 ${disp(S.rd)} ${S.rt} 還車`);
+      return;
+    }
+    if (!p) submit();
+  });
+
+  // 每 30 秒檢查一次取車時段是否已過（頁面開著沒動時）
+  setInterval(ensureStartStillValid, 30000);
+}
+
+let toastTimer;
+function toast(t){ const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2000); }
+
+/* =========================================================
+ * 送出（字串格式和原本一樣，後端不用改）
+ * ========================================================= */
+async function submit(){
+  const messageText = `起租:${S.sd} ${S.st}, 還車:${S.rd} ${S.rt}`;
+  console.log(`[LIFF] 準備發送訊息: ${messageText}`);
+  if (liffReady && liff.isInClient()){
+    const btn = $('submitBtn'); btn.disabled = true; btn.textContent = '送出中...';
+    try {
+      await liff.sendMessages([{ type:'text', text: messageText }]);
+      console.log('[LIFF] 訊息發送成功，關閉視窗');
+      liff.closeWindow();
+    } catch (err){
+      console.error('[Error] 發送訊息失敗:', err);
+      toast('發送失敗，請檢查網路後再試');
+      btn.disabled = false; btn.textContent = '確認送出';
+    }
+  } else {
+    console.log(`[Test] 測試環境模擬發送: ${messageText}`);
+    alert(`測試環境發送字串:\n${messageText}`);
+  }
+}
+
+/* =========================================================
+ * API 與 LIFF
+ * ========================================================= */
+async function fetchNoWorkDates(){
+  console.log(`[API] 準備呼叫 API: ${API_URL}`);
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const res = await fetch(API_URL, { headers:{ 'Accept':'application/json' }, signal: ctrl.signal });
+    console.log(`[API] 回應狀態碼: ${res.status}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    noWorkDates = Array.isArray(data) ? data : [];
+    console.log('[API] 不可營業日清單:', JSON.stringify(noWorkDates));
+  } catch (e){
+    console.error('[Error] API 發生錯誤，將預設全日期皆可營業:', e.message);
+    noWorkDates = [];
+  } finally { clearTimeout(timer); }
+}
+async function initLiff(){
+  console.log('[LIFF] 開始初始化...');
+  try {
+    if (!window.liff) throw new Error('LIFF SDK 未載入');
+    await liff.init({ liffId: MY_LIFF_ID });
+    liffReady = true;
+    console.log('[LIFF] 初始化成功');
+    if (!liff.isInClient()) $('testPill').classList.add('show');
+  } catch (err){
+    console.error('[Error] LIFF 初始化失敗:', err);
+    $('testPill').textContent = '未連線 LINE';
+    $('testPill').classList.add('show');
+  }
+}
+
+/* ===== 啟動：預設最近可預約時段＋2 小時，打開就可以直接送出 ===== */
+window.addEventListener('load', async () => {
+  console.log('[System] 網頁載入完成，開始執行主程式');
+  try {
+    bindEvents();
+    await fetchNoWorkDates();
+    setDefaultStart();
+    computeEnd();
+    render();
+    $('loading').classList.add('hide');
+    initLiff();
+  } catch (error){
+    console.error('[Exception] 系統執行發生錯誤:', error);
+    $('loadingText').textContent = '系統發生錯誤，請重新整理網頁。';
+  }
+});
+</script>
+</body>
+</html>
