@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>MaaS 隨行助手 - 預約時租</title>
+<title>MaaS 隨行助手 - 預約時間</title>
 
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 
@@ -53,8 +53,7 @@
   /* 每一區的標題 */
   .block{display:flex;flex-direction:column;gap:10px;flex-shrink:0;}
   .block-title{display:flex;align-items:center;justify-content:space-between;font-size:17px;font-weight:800;color:var(--text);}
-  /* .num 已不使用 */
-  .block-title .num-unused{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--green);color:#fff;font-size:15px;margin-right:8px;}
+  .block-title .num{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--green);color:#fff;font-size:15px;margin-right:8px;}
   .block-title .hint{font-size:14px;font-weight:500;color:var(--muted);}
 
   /* 橫向捲動列：右側加漸層，提示還可以往右滑 */
@@ -91,14 +90,7 @@
   .dur{height:54px;border-radius:14px;border:2px solid var(--line);background:#fff;font-size:18px;font-weight:700;transition:all .15s;}
   .dur:active{transform:scale(.97);}
   .dur.sel{background:var(--green-soft);border-color:var(--green);color:var(--green-dark);}
-  .dur:disabled{background:#F3F4F6;border-color:transparent;color:#B8BDC5;cursor:not-allowed;transform:none;}
   .dur.custom{font-size:17px;}
-  /* 切到還車時，租期按鈕換成文字提示 */
-  .custom-box{grid-column:1 / -1;min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:10px;
-    padding:8px 8px 8px 16px;border-radius:14px;background:var(--green-soft);}
-  .custom-box span{font-size:17px;font-weight:700;color:var(--green-dark);line-height:1.35;}
-  .back-quick{flex-shrink:0;height:44px;padding:0 14px;border-radius:12px;background:#fff;border:2px solid var(--green);
-    color:var(--green-dark);font-size:16px;font-weight:700;}
 
   /* 底部固定列 */
   .bar{flex-shrink:0;display:flex;align-items:center;gap:12px;padding:12px 16px calc(12px + var(--safe-b));border-top:1px solid var(--line);background:#fff;transition:background .2s;box-shadow:0 -4px 14px rgba(17,24,39,.05);}
@@ -136,7 +128,7 @@
 
   <div class="content">
     <div class="head">
-      <h1>預約時租</h1>
+      <h1>預約租車時間</h1>
       <div class="head-r">營業 09:00–20:00<span class="test-pill" id="testPill">測試模式</span></div>
     </div>
 
@@ -146,17 +138,17 @@
     </div>
 
     <div class="block">
-      <div class="block-title"><span id="lblDate">選擇取車日期</span><span class="hint">左右滑動 ›</span></div>
+      <div class="block-title"><span><span class="num">1</span><span id="lblDate">選擇取車日期</span></span><span class="hint">左右滑動 ›</span></div>
       <div class="strip-wrap"><div class="strip" id="dateStrip"></div></div>
     </div>
 
     <div class="block">
-      <div class="block-title"><span id="lblTime">選擇取車時間</span><span class="hint">左右滑動 ›</span></div>
+      <div class="block-title"><span><span class="num">2</span><span id="lblTime">選擇取車時間</span></span><span class="hint">左右滑動 ›</span></div>
       <div class="strip-wrap"><div class="strip" id="timeStrip"></div></div>
     </div>
 
     <div class="block">
-      <div class="block-title"><span id="lblDur">租幾小時</span><span class="hint" id="durHint">至少 2 小時</span></div>
+      <div class="block-title"><span><span class="num">3</span>選擇租多久</span><span class="hint">至少 24 小時</span></div>
       <div class="dur-grid" id="durGrid"></div>
     </div>
   </div>
@@ -178,20 +170,19 @@
 const MY_LIFF_ID = '1653833628-9c1v7iPE';
 const API_URL = 'https://yamicar-nodate.fmc24316.workers.dev/';
 const BOOKING_DAYS = 60;       // 可選的取車日數（從今天起算）
-const MAX_RENT_DAYS = 60;      // 最長租期（天），跟日租一樣
-const MIN_RENT_MINUTES = 120;  // 最短租期：2 小時（日租是 1440）
-const MAX_RENT_MINUTES = MAX_RENT_DAYS * 1440;
+const MAX_RENT_DAYS = 60;      // 最長租期（天）
+const MIN_RENT_MINUTES = 1440; // 最短租期：24 小時
 const OPEN_MIN = 9 * 60;       // 營業開始 09:00
 const CLOSE_MIN = 20 * 60;     // 營業結束 20:00（含 20:00 這個時段）
-const SLOT_MINUTES = 60;       // 時段間隔：整點租車（60 分鐘一格）
-const LEAD_MINUTES = 0;        // 當天預約需提前幾分鐘；0 = 下一個整點，例如 15:55 → 16:00、16:05 → 17:00
-const DEFAULT_DUR = '2h';      // 預設租期
+const SLOT_MINUTES = 30;       // 時段間隔
+const LEAD_MINUTES = 0;        // 當天預約需提前幾分鐘；0 = 下一個時段，例如 15:55 → 16:00
+const DEFAULT_DUR = '1d';      // 預設租期
 const DURS = [
-  { k:'2h', label:'2 小時', min:120 },
-  { k:'4h', label:'4 小時', min:240 },
-  { k:'1d', label:'1 天',   min:1440 },
-  { k:'2d', label:'2 天',   min:2880 },
-  { k:'1w', label:'1 週',   min:10080 }
+  { k:'1d', label:'1 天', min:1440 },
+  { k:'2d', label:'2 天', min:2880 },
+  { k:'3d', label:'3 天', min:4320 },
+  { k:'1w', label:'1 週', min:10080 },
+  { k:'2w', label:'2 週', min:20160 }
 ];
 const WEEK = ['日','一','二','三','四','五','六'];
 
@@ -230,25 +221,25 @@ const inHours = t => toMin(t) >= OPEN_MIN && toMin(t) <= CLOSE_MIN;
 const rentMinutes = (rd, rt) => (toDT(rd, rt) - toDT(S.sd, S.st)) / 60000;
 
 // 取車時段是否不能選：時段開始時間必須「晚於或等於現在＋提前分鐘數」
-// 例：現在 15:55 → 15:00 不能選、16:00 可以選
+// 例：現在 15:55 → 15:30 不能選、16:00 可以選
 function startSlotDis(k, t){
   if (!inHours(t)) return true;
   return toDT(k, t).getTime() < Date.now() + LEAD_MINUTES * 60000;
 }
-// 還車時段是否不能選：租期至少 2 小時，最多 MAX_RENT_DAYS 天
+// 還車時段是否不能選：租期至少 24 小時，最多 MAX_RENT_DAYS 天
 function endSlotDis(k, t){
   if (!S.sd || !S.st || !inHours(t)) return true;
   const diff = rentMinutes(k, t);
-  return diff < MIN_RENT_MINUTES || diff > MAX_RENT_MINUTES;
+  return diff < MIN_RENT_MINUTES || diff > MAX_RENT_DAYS * 1440;
 }
 const firstStartSlot = k => SLOTS.find(t => !startSlotDis(k, t)) || '';
 const firstEndSlot = k => SLOTS.find(t => !endSlotDis(k, t)) || '';
 const startDateDis = k => isOff(k) || !firstStartSlot(k);
 const endDateDis = k => isOff(k) || !firstEndSlot(k);
-// 還車日清單：從取車當天起（當天就能還），到最長租期為止
+// 還車日清單：取車隔天起，到最長租期為止（同一天還車一定未滿 24 小時）
 function endDates(){
   if (!S.sd) return [];
-  return Array.from({ length: MAX_RENT_DAYS + 1 }, (_, i) => toKey(addDays(parseKey(S.sd), i)));
+  return Array.from({ length: MAX_RENT_DAYS }, (_, i) => toKey(addDays(parseKey(S.sd), i + 1)));
 }
 
 // 依照快速租期算出還車時間（還車日可能是公休日，交給 problem() 提醒）
@@ -260,32 +251,17 @@ function computeEnd(){
   S.rt = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
 }
 
-// 找出最接近、而且合法的還車時間（給一鍵修正用）
-// 例：17:00 取車選 4 小時 = 21:00 超出營業時間 → 建議 20:00（3 小時）
+// 找出最接近、而且合法的還車時間（給一鍵修正用）：往後找營業日，同一時間優先
 function suggestFix(){
-  // 還車日碰到公休：跟日租一樣，往後找營業日、同一時間優先（例：12/11 15:00 公休 → 12/12 15:00）
-  if (S.rd && S.rt && isOff(S.rd)){
-    for (let i = 1; i <= MAX_RENT_DAYS; i++){
-      const key = toKey(addDays(parseKey(S.rd), i));
-      if (isOff(key)) continue;
-      if (!endSlotDis(key, S.rt)) return { rd:key, rt:S.rt };
-      const f = firstEndSlot(key);
-      if (f) return { rd:key, rt:f };
-    }
-  }
-  // 其他情況（例如超出營業時間）：找時間上最接近的合法時段
-  const want = S.rd && S.rt ? toDT(S.rd, S.rt).getTime() : toDT(S.sd, S.st).getTime() + MIN_RENT_MINUTES * 60000;
-  let best = null, bestGap = Infinity;
-  for (const key of endDates()){
+  const base = S.rd && S.rd > S.sd ? S.rd : toKey(addDays(parseKey(S.sd), 1));
+  for (let i = 0; i <= MAX_RENT_DAYS; i++){
+    const key = toKey(addDays(parseKey(base), i));
     if (isOff(key)) continue;
-    for (const t of SLOTS){
-      if (endSlotDis(key, t)) continue;
-      const v = toDT(key, t).getTime();
-      const gap = Math.abs(v - want) + (v < want ? 1 : 0);   // 距離一樣時，優先選比較晚的
-      if (gap < bestGap){ bestGap = gap; best = { rd:key, rt:t }; }
-    }
+    if (S.rt && !endSlotDis(key, S.rt)) return { rd:key, rt:S.rt };
+    const f = firstEndSlot(key);
+    if (f) return { rd:key, rt:f };
   }
-  return best;
+  return null;
 }
 
 // 檢查目前的選擇；沒問題回傳 null，有問題回傳 { msg, fix }
@@ -296,8 +272,8 @@ function problem(){
   const diff = rentMinutes(S.rd, S.rt);
   if (isOff(S.rd)) msg = `還車日 ${disp(S.rd)} 為公休日`;
   else if (!inHours(S.rt)) msg = `還車 ${S.rt} 超出營業時間`;
-  else if (diff < MIN_RENT_MINUTES) msg = '至少需要租 2 小時';
-  else if (diff > MAX_RENT_MINUTES) msg = `最長租期為 ${MAX_RENT_DAYS} 天`;
+  else if (diff < MIN_RENT_MINUTES) msg = '租期至少需要 24 小時';
+  else if (diff > MAX_RENT_DAYS * 1440) msg = `最長租期為 ${MAX_RENT_DAYS} 天`;
   if (!msg) return null;
   return { msg, fix: suggestFix() };
 }
@@ -318,17 +294,6 @@ function reconcileEnd(){
 
 // 預設：最近一個可預約的取車時段＋1 天
 function setDefaultStart(){
-  const d = DURS.find(x => x.k === DEFAULT_DUR);
-  for (const k of startDates()){
-    if (startDateDis(k)) continue;
-    const t = SLOTS.find(t => {
-      if (startSlotDis(k, t)) return false;
-      const end = new Date(toDT(k, t).getTime() + d.min * 60000);
-      const ek = toKey(end), et = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
-      return inHours(et) && !isOff(ek);
-    });
-    if (t){ S.sd = k; S.st = t; return; }
-  }
   S.sd = startDates().find(k => !startDateDis(k)) || '';
   S.st = S.sd ? firstStartSlot(S.sd) : '';
 }
@@ -344,8 +309,7 @@ function renderDates(){
   $('dateStrip').innerHTML = keys.map(k => {
     const d = parseKey(k), off = isOff(k);
     const dis = isStart ? startDateDis(k) : endDateDis(k);
-    const tomorrow = toKey(addDays(new Date(), 1));
-    const top = off ? '公休' : (k === today ? '今天' : k === tomorrow ? '明天' : '週' + WEEK[d.getDay()]);
+    const top = off ? '公休' : (k === today ? '今天' : '週' + WEEK[d.getDay()]);
     return `<button class="dchip${off ? ' off' : ''}${k === sel ? ' sel' : ''}" data-k="${k}"${dis ? ' disabled' : ''}>
       <small>${top}</small><b>${d.getMonth()+1}/${d.getDate()}</b></button>`;
   }).join('');
@@ -360,28 +324,10 @@ function renderTimes(){
     return `<button class="tchip${t === sel ? ' sel' : ''}" data-t="${t}"${dis ? ' disabled' : ''}>${t}</button>`;
   }).join('');
 }
-function durOk(d){
-  if (!S.sd || !S.st) return false;
-  const end = new Date(toDT(S.sd, S.st).getTime() + d.min * 60000);
-  const ek = toKey(end), et = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
-  return !endSlotDis(ek, et);
-}
-// 租期區：取車時顯示租期按鈕；切到還車時改成文字提示＋「改用固定租期」
+// 租期按鈕（3 欄）：最後一格「自訂還車」會切到還車分頁
 function renderDurs(){
-  if (mode === 'end'){
-    $('lblDur').textContent = '還車時間';
-    $('durHint').textContent = '';
-    $('durGrid').innerHTML = `<div class="custom-box"><span>✎ 正在自訂還車時間</span>
-      <button class="back-quick" data-back="1">改用固定租期</button></div>`;
-    return;
-  }
-  $('lblDur').textContent = '租幾小時';
-  $('durHint').textContent = '至少 2 小時';
-  // 會超出營業時間或碰到公休的租期直接灰掉，例如 17:00 取車時「4 小時」不能點
-  $('durGrid').innerHTML = DURS.map(d => {
-    const dis = !durOk(d);
-    return `<button class="dur${S.dur === d.k ? ' sel' : ''}" data-d="${d.k}"${dis ? ' disabled' : ''}>${d.label}</button>`;
-  }).join('') +
+  $('durGrid').innerHTML = DURS.map(d =>
+    `<button class="dur${S.dur === d.k ? ' sel' : ''}" data-d="${d.k}">${d.label}</button>`).join('') +
     `<button class="dur custom${!S.dur ? ' sel' : ''}" data-custom="1">自訂還車</button>`;
 }
 // 依照目前編輯取車或還車，改變區塊標題
@@ -486,19 +432,11 @@ function bindEvents(){
 
   $('durGrid').addEventListener('click', e => {
     const d = e.target.closest('[data-d]');
-    if (d && d.disabled) return;
     if (d){
       S.dur = d.dataset.d; computeEnd();
       console.log(`[Action] 選擇租期: ${S.dur} → 還車 ${S.rd} ${S.rt}`);
       render({ smooth:true });
       toast(`還車時間：${disp(S.rd)} ${S.rt}`);
-      return;
-    }
-    if (e.target.closest('[data-back]')){
-      S.dur = S.dur || DEFAULT_DUR; computeEnd(); mode = 'start';
-      console.log(`[Action] 改用固定租期: ${S.dur}`);
-      render();
-      toast('請選擇租幾小時');
       return;
     }
     if (e.target.closest('[data-custom]')){
@@ -582,7 +520,7 @@ async function initLiff(){
   }
 }
 
-/* ===== 啟動：預設最近可預約時段＋2 小時，打開就可以直接送出 ===== */
+/* ===== 啟動：預設最近可預約時段＋1 天，打開就可以直接送出 ===== */
 window.addEventListener('load', async () => {
   console.log('[System] 網頁載入完成，開始執行主程式');
   try {
